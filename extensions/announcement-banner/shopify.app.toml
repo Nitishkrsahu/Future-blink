@@ -1,0 +1,9 @@
+name = "announcement-banner"
+type = "theme"
+
+[build]
+command = "echo 'announcement-banner is a static extension'"
+path = "dist"
+
+[[build.watch_paths]]
+paths = ["src/**/*"]

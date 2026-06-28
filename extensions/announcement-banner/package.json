@@ -1,0 +1,6 @@
+{
+  "name": "@shopify/announcement-banner-extension",
+  "version": "1.0.0",
+  "description": "Shopify announcement banner theme app extension",
+  "private": true
+}

@@ -1,0 +1,32 @@
+<style>
+  .announcement-banner {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+    padding: 16px 20px;
+    text-align: center;
+    font-size: 16px;
+    font-weight: 500;
+    border-radius: 4px;
+    margin: 16px 0;
+  }
+
+  .announcement-banner p {
+    margin: 0;
+    line-height: 1.5;
+  }
+
+  @media (max-width: 768px) {
+    .announcement-banner {
+      padding: 12px 16px;
+      font-size: 14px;
+    }
+  }
+</style>
+
+<div class="announcement-banner">
+  {% if shop.metafields.futureblink.announcement_text.value %}
+    <p>{{ shop.metafields.futureblink.announcement_text.value }}</p>
+  {% else %}
+    <p>No announcements at this time.</p>
+  {% endif %}
+</div>
