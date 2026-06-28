@@ -58,11 +58,29 @@ export const action = async ({ request }) => {
       // Continue even if MongoDB fails - Shopify metafield is backup
     }
 
+    // Get shop ID first
+    const shopQuery = await admin.graphql(`#graphql
+      query {
+        shop {
+          id
+        }
+      }
+    `);
+    
+    const shopData = await shopQuery.json();
+    const shopId = shopData.data?.shop?.id;
+
     // Save to Shopify Shop Metafield
     const metafieldResponse = await admin.graphql(
       `#graphql
-      mutation SetShopMetafield($metafields: [MetafieldInput!]!) {
-        metafieldsSet(metafields: $metafields) {
+      mutation SetShopMetafield($ownerId: ID!, $namespace: String!, $key: String!, $value: String!, $type: String!) {
+        metafieldsSet(metafields: [{
+          ownerId: $ownerId
+          namespace: $namespace
+          key: $key
+          value: $value
+          type: $type
+        }]) {
           metafields {
             id
             key
@@ -76,14 +94,11 @@ export const action = async ({ request }) => {
       }`,
       {
         variables: {
-          metafields: [
-            {
-              namespace: "futureblink",
-              key: "announcement_text",
-              value: announcementText,
-              type: "single_line_text_field",
-            },
-          ],
+          ownerId: shopId,
+          namespace: "futureblink",
+          key: "announcement_text",
+          value: announcementText,
+          type: "single_line_text_field",
         },
       }
     );
