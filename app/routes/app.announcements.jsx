@@ -6,20 +6,29 @@ import Announcement from "../models/Announcement";
 
 export const loader = async ({ request }) => {
   const { session } = await authenticate.admin(request);
-  await connectDB();
+  
+  let announcement = "";
+  let mongoError = null;
 
-  const announcement = await Announcement.findOne({
-    shop: session.shop,
-  });
+  try {
+    await connectDB();
+    const result = await Announcement.findOne({
+      shop: session.shop,
+    });
+    announcement = result?.announcement || "";
+  } catch (error) {
+    console.error("MongoDB connection error in loader:", error.message);
+    mongoError = error.message;
+  }
 
   return {
-    announcement: announcement?.announcement || "",
+    announcement,
+    mongoError,
   };
 };
 
 export const action = async ({ request }) => {
   const { admin, session } = await authenticate.admin(request);
-  await connectDB();
 
   if (request.method !== "POST") {
     return { error: "Invalid method" };
@@ -33,12 +42,21 @@ export const action = async ({ request }) => {
   }
 
   try {
-    // Save to MongoDB
-    await Announcement.findOneAndUpdate(
-      { shop: session.shop },
-      { announcement: announcementText },
-      { upsert: true }
-    );
+    // Save to MongoDB with error handling
+    let mongoSuccess = false;
+    try {
+      await connectDB();
+      await Announcement.findOneAndUpdate(
+        { shop: session.shop },
+        { announcement: announcementText },
+        { upsert: true }
+      );
+      console.log("✅ MongoDB save successful");
+      mongoSuccess = true;
+    } catch (mongoErr) {
+      console.error("⚠️ MongoDB save failed:", mongoErr.message);
+      // Continue even if MongoDB fails - Shopify metafield is backup
+    }
 
     // Save to Shopify Shop Metafield
     const metafieldResponse = await admin.graphql(
@@ -73,82 +91,61 @@ export const action = async ({ request }) => {
     const metafieldResult = await metafieldResponse.json();
 
     if (metafieldResult.data?.metafieldsSet?.userErrors?.length > 0) {
+      console.error("❌ Metafield error:", metafieldResult.data.metafieldsSet.userErrors);
       return {
         success: false,
         error: metafieldResult.data.metafieldsSet.userErrors[0].message,
       };
     }
 
+    console.log("Shopify metafield saved successfully");
     return {
       success: true,
-      message: "Announcement saved successfully!",
+      message: `Announcement saved successfully! ${!mongoSuccess ? "(MongoDB unavailable - using Shopify metafield as backup)" : ""}`,
       announcement: announcementText,
     };
   } catch (error) {
     console.error("Error saving announcement:", error);
-    return { error: "Failed to save announcement" };
+    return { error: "Failed to save announcement: " + error.message };
   }
 };
 
 export default function AnnouncementsPage() {
-  const { announcement } = useLoaderData();
+  const { announcement, mongoError } = useLoaderData();
   const fetcher = useFetcher();
   const [announcementText, setAnnouncementText] = useState(announcement);
-  const isLoading = fetcher.state === "submitting";
-
-  const successMessage = fetcher.data?.success
-    ? fetcher.data.message
-    : null;
-  const errorMessage = fetcher.data?.error || null;
-
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    const formData = new FormData();
-    formData.append("announcement", announcementText);
-    fetcher.submit(formData, { method: "POST" });
-  };
 
   return (
-    <div style={{ padding: "20px" }}>
+    <div style={{ padding: "20px", maxWidth: "600px" }}>
       <h1>Announcements</h1>
       
-      {successMessage && (
-        <div
-          style={{
-            marginBottom: "16px",
-            padding: "12px",
-            backgroundColor: "#d4edda",
-            color: "#155724",
-            borderRadius: "4px",
-            border: "1px solid #c3e6cb",
-          }}
-        >
-          ✓ {successMessage}
+      {mongoError && (
+        <div style={{ padding: "12px", backgroundColor: "#fff3cd", color: "#856404", borderRadius: "4px", marginBottom: "16px" }}>
+          MongoDB Connection Warning: {mongoError}
+          <br />
+          <small>Using Shopify Metafield as backup. Data will still be saved!</small>
         </div>
       )}
 
-      {errorMessage && (
-        <div
-          style={{
-            marginBottom: "16px",
-            padding: "12px",
-            backgroundColor: "#f8d7da",
-            color: "#721c24",
-            borderRadius: "4px",
-            border: "1px solid #f5c6cb",
-          }}
-        >
-          ✗ {errorMessage}
+      {fetcher.data?.success && (
+        <div style={{ padding: "12px", backgroundColor: "#d4edda", color: "#155724", borderRadius: "4px", marginBottom: "16px" }}>
+          ✓ {fetcher.data.message}
         </div>
       )}
 
-      <form onSubmit={handleSubmit}>
-        <div style={{ marginBottom: "16px" }}>
-          <label htmlFor="announcement" style={{ display: "block", marginBottom: "8px", fontWeight: "500" }}>
+      {fetcher.data?.error && (
+        <div style={{ padding: "12px", backgroundColor: "#f8d7da", color: "#721c24", borderRadius: "4px", marginBottom: "16px" }}>
+          ✗ {fetcher.data.error}
+        </div>
+      )}
+
+      <fetcher.Form method="POST" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+        <div>
+          <label style={{ display: "block", marginBottom: "8px", fontWeight: "500" }}>
             Announcement Text
           </label>
           <textarea
-            id="announcement"
+            name="announcement"
             value={announcementText}
             onChange={(e) => setAnnouncementText(e.target.value)}
             placeholder="Enter your announcement message"
@@ -167,22 +164,22 @@ export default function AnnouncementsPage() {
 
         <button
           type="submit"
-          disabled={isLoading}
+          disabled={fetcher.state === "submitting"}
           style={{
             padding: "10px 20px",
             backgroundColor: "#007bff",
             color: "white",
             border: "none",
             borderRadius: "4px",
-            cursor: isLoading ? "not-allowed" : "pointer",
-            opacity: isLoading ? 0.6 : 1,
+            cursor: fetcher.state === "submitting" ? "not-allowed" : "pointer",
+            opacity: fetcher.state === "submitting" ? 0.6 : 1,
             fontSize: "14px",
             fontWeight: "500",
           }}
         >
-          {isLoading ? "Saving..." : "Save Announcement"}
+          {fetcher.state === "submitting" ? "Saving..." : "Save Announcement"}
         </button>
-      </form>
+      </fetcher.Form>
     </div>
   );
 }
